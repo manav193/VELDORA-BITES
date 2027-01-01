@@ -7,17 +7,29 @@ const visibleCount = document.querySelector('#visible-count');
 const dockCount = document.querySelector('#dock-count');
 const dockTotal = document.querySelector('#dock-total');
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
+const buttonTimers = new WeakMap();
 let toastTimer;
 
 function loadCart() {
   try {
     const saved = JSON.parse(localStorage.getItem('velora-order'));
-    if (!saved || typeof saved !== 'object') return {};
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {};
+    const sanitized = {};
     Object.values(saved).forEach(item => {
+      if (!item || typeof item !== 'object' || typeof item.name !== 'string') return;
+      const quantity = Math.floor(Number(item.quantity));
+      if (!Number.isFinite(quantity) || quantity <= 0) return;
       const currentDish = window.VELORA_MENU?.find(dish => dish.name === item.name);
-      if (currentDish) item.price = currentDish.price;
+      const price = currentDish ? currentDish.price : Number(item.price);
+      if (!Number.isFinite(price) || price < 0) return;
+      sanitized[item.name] = {
+        name: item.name,
+        price,
+        image: currentDish ? currentDish.image : (typeof item.image === 'string' ? item.image : ''),
+        quantity
+      };
     });
-    return saved;
+    return sanitized;
   } catch {
     return {};
   }
@@ -26,7 +38,11 @@ function loadCart() {
 let cart = loadCart();
 
 function saveCart() {
-  localStorage.setItem('velora-order', JSON.stringify(cart));
+  try {
+    localStorage.setItem('velora-order', JSON.stringify(cart));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
 }
 
 function cartQuantity() {
@@ -36,23 +52,32 @@ function cartQuantity() {
 function updateCartCount() {
   const quantity = cartQuantity();
   const subtotal = Object.values(cart).reduce((total, item) => total + Number(item.price || 0) * Number(item.quantity || 0), 0);
-  cartCount.textContent = quantity;
-  cartCount.closest('.mini-cart').setAttribute('aria-label', `View order, currently ${quantity} item${quantity === 1 ? '' : 's'}`);
+  if (cartCount) {
+    cartCount.textContent = quantity;
+    cartCount.closest('.mini-cart')?.setAttribute('aria-label', `View order, currently ${quantity} item${quantity === 1 ? '' : 's'}`);
+  }
   if (dockCount) dockCount.textContent = `${quantity} item${quantity === 1 ? '' : 's'} added`;
   if (dockTotal) dockTotal.textContent = money.format(subtotal);
 }
 
 function showToast(message) {
+  if (!toast) return;
   toast.textContent = message;
   toast.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toast.classList.remove('show'), 2300);
 }
 
+function setMenuOpen(open) {
+  if (!menuToggle || !mainNav) return;
+  menuToggle.setAttribute('aria-expanded', String(open));
+  menuToggle.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation');
+  mainNav.classList.toggle('open', open);
+  document.body.classList.toggle('menu-open', open);
+}
+
 function closeMenu() {
-  menuToggle.setAttribute('aria-expanded', 'false');
-  mainNav.classList.remove('open');
-  document.body.classList.remove('menu-open');
+  setMenuOpen(false);
 }
 
 function dishCard(dish) {
@@ -60,19 +85,47 @@ function dishCard(dish) {
   article.className = 'dish-card';
   article.dataset.category = dish.category;
   article.dataset.reveal = '';
-  article.innerHTML = `
-    <div class="dish-art"><img src="${dish.image}" alt="${dish.alt}" width="900" height="600" loading="lazy" decoding="async"></div>
-    <div class="dish-content">
-      <p class="dish-label">${dish.label}</p>
-      <h3>${dish.name}</h3>
-      <p>${dish.description}</p>
-      <div class="dish-meta"><strong>${money.format(dish.price)}</strong><span>${dish.rating.toFixed(1)} rating</span></div>
-      <button class="add-button" type="button" data-item="${dish.name}">Add to order</button>
-    </div>`;
+
+  const art = document.createElement('div');
+  art.className = 'dish-art';
+  const img = document.createElement('img');
+  img.src = dish.image;
+  img.alt = dish.alt;
+  img.width = 900;
+  img.height = 600;
+  img.loading = 'lazy';
+  img.decoding = 'async';
+  art.append(img);
+
+  const content = document.createElement('div');
+  content.className = 'dish-content';
+  const label = document.createElement('p');
+  label.className = 'dish-label';
+  label.textContent = dish.label;
+  const heading = document.createElement('h3');
+  heading.textContent = dish.name;
+  const desc = document.createElement('p');
+  desc.textContent = dish.description;
+  const meta = document.createElement('div');
+  meta.className = 'dish-meta';
+  const price = document.createElement('strong');
+  price.textContent = money.format(dish.price);
+  const rating = document.createElement('span');
+  rating.textContent = `${dish.rating.toFixed(1)} rating`;
+  meta.append(price, rating);
+  const button = document.createElement('button');
+  button.className = 'add-button';
+  button.type = 'button';
+  button.dataset.item = dish.name;
+  button.textContent = 'Add to order';
+  content.append(label, heading, desc, meta, button);
+
+  article.append(art, content);
   return article;
 }
 
 function renderMenu() {
+  if (!dishGrid || !Array.isArray(window.VELORA_MENU)) return;
   const dailySpecialNames = [
     'Truffle Risotto',
     'Delhi Papdi Chaat',
@@ -96,36 +149,48 @@ function filterMenu(filter) {
   if (visibleCount) visibleCount.textContent = count;
 }
 
-menuToggle.addEventListener('click', () => {
-  const isOpen = menuToggle.getAttribute('aria-expanded') === 'true';
-  menuToggle.setAttribute('aria-expanded', String(!isOpen));
-  mainNav.classList.toggle('open', !isOpen);
-  document.body.classList.toggle('menu-open', !isOpen);
-});
-
-mainNav.querySelectorAll('a').forEach(link => link.addEventListener('click', closeMenu));
+if (menuToggle && mainNav) {
+  menuToggle.addEventListener('click', () => {
+    const isOpen = menuToggle.getAttribute('aria-expanded') === 'true';
+    setMenuOpen(!isOpen);
+  });
+  mainNav.querySelectorAll('a').forEach(link => link.addEventListener('click', closeMenu));
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && menuToggle.getAttribute('aria-expanded') === 'true') {
+      closeMenu();
+      menuToggle.focus();
+    }
+  });
+}
 
 renderMenu();
 updateCartCount();
 
-dishGrid.addEventListener('click', event => {
-  const button = event.target.closest('.add-button');
-  if (!button) return;
-  const dish = window.VELORA_MENU.find(item => item.name === button.dataset.item);
-  if (!dish) return;
-  const currentQuantity = Number(cart[dish.name]?.quantity || 0);
-  cart[dish.name] = { name: dish.name, price: dish.price, image: dish.image, quantity: currentQuantity + 1 };
-  saveCart();
-  updateCartCount();
-  button.textContent = 'Added ✓';
-  showToast(`${dish.name} added — open Orders when ready`);
-  setTimeout(() => { button.textContent = 'Add to order'; }, 1200);
-});
+if (dishGrid) {
+  dishGrid.addEventListener('click', event => {
+    const button = event.target.closest('.add-button');
+    if (!button) return;
+    const dish = window.VELORA_MENU?.find(item => item.name === button.dataset.item);
+    if (!dish) return;
+    const currentQuantity = Number(cart[dish.name]?.quantity || 0);
+    cart[dish.name] = { name: dish.name, price: dish.price, image: dish.image, quantity: currentQuantity + 1 };
+    saveCart();
+    updateCartCount();
+    button.textContent = 'Added ✓';
+    showToast(`${dish.name} added — open Orders when ready`);
+    clearTimeout(buttonTimers.get(button));
+    buttonTimers.set(button, setTimeout(() => { button.textContent = 'Add to order'; }, 1200));
+  });
+}
 
-document.querySelectorAll('.category-card').forEach(button => {
+const categoryButtons = [...document.querySelectorAll('.category-card')];
+categoryButtons.forEach(button => {
   button.addEventListener('click', () => {
-    document.querySelectorAll('.category-card').forEach(card => card.classList.remove('active'));
-    button.classList.add('active');
+    categoryButtons.forEach(card => {
+      const isSelected = card === button;
+      card.classList.toggle('active', isSelected);
+      card.setAttribute('aria-pressed', String(isSelected));
+    });
     filterMenu(button.dataset.filter);
   });
 });
@@ -134,31 +199,50 @@ const newsletterForm = document.querySelector('#newsletter-form');
 if (newsletterForm) {
   newsletterForm.addEventListener('submit', event => {
     event.preventDefault();
-    const email = new FormData(event.currentTarget).get('email');
+    const email = String(new FormData(event.currentTarget).get('email') || '').trim();
+    if (!email) return;
     showToast(`Welcome to Velora, ${email}`);
     event.currentTarget.reset();
   });
 }
 
-const revealObserver = new IntersectionObserver(entries => {
-  entries.forEach(entry => {
-    if (!entry.isIntersecting) return;
-    entry.target.classList.add('revealed');
-    revealObserver.unobserve(entry.target);
-  });
-}, { threshold: 0.08, rootMargin: '0px 0px -30px' });
+window.addEventListener('pageshow', () => {
+  cart = loadCart();
+  updateCartCount();
+});
 
-document.querySelectorAll('[data-reveal]').forEach(element => revealObserver.observe(element));
+window.addEventListener('storage', event => {
+  if (event.key !== 'velora-order') return;
+  cart = loadCart();
+  updateCartCount();
+});
 
-const sections = [...document.querySelectorAll('main section[id], header[id]')];
-const navLinks = [...mainNav.querySelectorAll('a[href^="#"]')];
-const navObserver = new IntersectionObserver(entries => {
-  entries.forEach(entry => {
-    if (!entry.isIntersecting) return;
-    navLinks.forEach(link => link.classList.toggle('active', link.getAttribute('href') === `#${entry.target.id}`));
-  });
-}, { rootMargin: '-35% 0px -60% 0px' });
+const revealElements = document.querySelectorAll('[data-reveal]');
+if ('IntersectionObserver' in window) {
+  const revealObserver = new IntersectionObserver(entries => {
+    entries.forEach(entry => {
+      if (!entry.isIntersecting) return;
+      entry.target.classList.add('revealed');
+      revealObserver.unobserve(entry.target);
+    });
+  }, { threshold: 0.08, rootMargin: '0px 0px -30px' });
+  revealElements.forEach(element => revealObserver.observe(element));
+} else {
+  revealElements.forEach(element => element.classList.add('revealed'));
+}
 
-sections.forEach(section => navObserver.observe(section));
-document.querySelector('#year').textContent = new Date().getFullYear();
+const navLinks = mainNav ? [...mainNav.querySelectorAll('a[href^="#"]')] : [];
+if (navLinks.length && 'IntersectionObserver' in window) {
+  const sections = [...document.querySelectorAll('main section[id], header[id]')];
+  const navObserver = new IntersectionObserver(entries => {
+    entries.forEach(entry => {
+      if (!entry.isIntersecting) return;
+      navLinks.forEach(link => link.classList.toggle('active', link.getAttribute('href') === `#${entry.target.id}`));
+    });
+  }, { rootMargin: '-35% 0px -60% 0px' });
+  sections.forEach(section => navObserver.observe(section));
+}
+
+const yearEl = document.querySelector('#year');
+if (yearEl) yearEl.textContent = new Date().getFullYear();
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));

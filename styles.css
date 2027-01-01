@@ -18,6 +18,8 @@ html { scroll-behavior: smooth; }
 body { margin: 0; padding-bottom: 88px; color: var(--cream); background: var(--ink); font-family: var(--sans); overflow-x: hidden; }
 [hidden] { display: none !important; }
 body.menu-open { overflow: hidden; }
+body.menu-open .site-header { z-index: 130; }
+body.menu-open .cart-dock { opacity: 0 !important; visibility: hidden !important; pointer-events: none; }
 a { color: inherit; text-decoration: none; }
 button, input, select { font: inherit; }
 button { color: inherit; }
@@ -368,4 +370,9 @@ body:not(.orders-page) .cart-dock { display: flex !important; visibility: visibl
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   [data-reveal] { opacity: 1; transform: none; }
+}
+
+@media print {
+  [data-reveal] { opacity: 1; transform: none; }
+  .cart-dock, .grain { display: none !important; }
 }

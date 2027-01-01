@@ -48,7 +48,7 @@ Desktop layouts use expansive imagery and editorial spacing, while the mobile in
 ```bash
 git clone https://github.com/manav193/VELDORA-BITES.git
 cd VELDORA-BITES
-python -m http.server 8000
+python3 -m http.server 8000
 ```
 
 Open `http://localhost:8000`.
