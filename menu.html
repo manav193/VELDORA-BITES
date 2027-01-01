@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Explore the complete 40-dish Velora Bites menu, including Italian signatures, Indian chaats, desserts, and crafted drinks.">
   <meta name="theme-color" content="#090807">
-  <meta property="og:title" content="Full Menu — Velora Bites"><meta property="og:description" content="Explore forty chef-crafted dishes across four collections."><meta property="og:type" content="website">
+  <meta property="og:title" content="Full Menu — Velora Bites"><meta property="og:description" content="Explore forty chef-crafted dishes across four collections."><meta property="og:type" content="website"><meta property="og:url" content="https://veldora-bites.vercel.app/menu.html"><meta property="og:image" content="https://veldora-bites.vercel.app/assets/velora-logo.png">
+  <link rel="canonical" href="https://veldora-bites.vercel.app/menu.html">
   <link rel="icon" href="assets/velora-logo.png" type="image/png"><link rel="manifest" href="manifest.webmanifest">
   <title>Full Menu — Velora Bites</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -31,12 +32,12 @@
 
     <section class="categories section-shell" id="menu">
       <header class="section-heading" data-reveal><p class="kicker">Curated by cuisine</p><h2>Explore the Full Menu</h2><p>Choose a collection or browse every dish.</p></header>
-      <div class="category-grid category-grid-wide" role="list" data-reveal>
-        <button class="category-card active" type="button" data-filter="all"><span class="category-icon">✦</span><strong>All Dishes</strong><small>40 curated plates</small></button>
-        <button class="category-card" type="button" data-filter="italian"><span class="category-icon">✧</span><strong>Italian</strong><small>10 refined classics</small></button>
-        <button class="category-card" type="button" data-filter="indian"><span class="category-icon">✦</span><strong>Indian & Chaat</strong><small>10 regional favorites</small></button>
-        <button class="category-card" type="button" data-filter="dessert"><span class="category-icon">✧</span><strong>Desserts</strong><small>10 artisan sweets</small></button>
-        <button class="category-card" type="button" data-filter="drinks"><span class="category-icon">✦</span><strong>Drinks</strong><small>10 signature pours</small></button>
+      <div class="category-grid category-grid-wide" role="group" aria-label="Filter dishes by category" data-reveal>
+        <button class="category-card active" type="button" data-filter="all" aria-pressed="true"><span class="category-icon" aria-hidden="true">✦</span><strong>All Dishes</strong><small>40 curated plates</small></button>
+        <button class="category-card" type="button" data-filter="italian" aria-pressed="false"><span class="category-icon" aria-hidden="true">✧</span><strong>Italian</strong><small>10 refined classics</small></button>
+        <button class="category-card" type="button" data-filter="indian" aria-pressed="false"><span class="category-icon" aria-hidden="true">✦</span><strong>Indian &amp; Chaat</strong><small>10 regional favorites</small></button>
+        <button class="category-card" type="button" data-filter="dessert" aria-pressed="false"><span class="category-icon" aria-hidden="true">✧</span><strong>Desserts</strong><small>10 artisan sweets</small></button>
+        <button class="category-card" type="button" data-filter="drinks" aria-pressed="false"><span class="category-icon" aria-hidden="true">✦</span><strong>Drinks</strong><small>10 signature pours</small></button>
       </div>
     </section>
 

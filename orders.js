@@ -16,36 +16,55 @@ const removeCouponButton = document.querySelector('#remove-coupon');
 const couponDiscountRow = document.querySelector('#coupon-discount-row');
 const paymentDiscountRow = document.querySelector('#payment-discount-row');
 const paymentOfferNote = document.querySelector('#payment-offer-note');
-const dockCount = document.querySelector('#dock-count');
-const dockTotal = document.querySelector('#dock-total');
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 let toastTimer;
 
 function loadCart() {
   try {
     const saved = JSON.parse(localStorage.getItem('velora-order'));
-    if (!saved || typeof saved !== 'object') return {};
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {};
+    const sanitized = {};
     Object.values(saved).forEach(item => {
+      if (!item || typeof item !== 'object' || typeof item.name !== 'string') return;
+      const quantity = Math.floor(Number(item.quantity));
+      if (!Number.isFinite(quantity) || quantity <= 0) return;
       const currentDish = window.VELORA_MENU?.find(dish => dish.name === item.name);
-      if (currentDish) item.price = currentDish.price;
+      const price = currentDish ? currentDish.price : Number(item.price);
+      if (!Number.isFinite(price) || price < 0) return;
+      sanitized[item.name] = {
+        name: item.name,
+        price,
+        image: currentDish ? currentDish.image : (typeof item.image === 'string' ? item.image : ''),
+        quantity
+      };
     });
-    return saved;
+    return sanitized;
   } catch {
     return {};
   }
 }
-
-let cart = loadCart();
-let activeCoupon = localStorage.getItem('velora-coupon') || '';
 
 const couponRules = {
   VELORA15: { minimum: 599, label: '15% off up to ₹150', discount: subtotal => Math.min(150, Math.round(subtotal * 0.15)) },
   WELCOME100: { minimum: 499, label: '₹100 off', discount: () => 100 },
   CHAAT50: { minimum: 299, label: '₹50 off', discount: () => 50 }
 };
-if (!couponRules[activeCoupon]) activeCoupon = '';
 
-function saveCart() { localStorage.setItem('velora-order', JSON.stringify(cart)); }
+function loadCoupon() {
+  const saved = localStorage.getItem('velora-coupon') || '';
+  return couponRules[saved] ? saved : '';
+}
+
+let cart = loadCart();
+let activeCoupon = loadCoupon();
+
+function saveCart() {
+  try {
+    localStorage.setItem('velora-order', JSON.stringify(cart));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
 
 function currentPaymentMethod() {
   return orderForm.querySelector('input[name="payment"]:checked')?.value || 'UPI';
@@ -120,10 +139,45 @@ function createOrderReference() {
   return `VB-${date}-${suffix}`;
 }
 
+function formatDeliveryPhrase(timeValue) {
+  const normalized = String(timeValue || '').trim().toLowerCase();
+  if (normalized === 'schedule for tonight') return 'scheduled for tonight';
+  if (!normalized) return 'for delivery';
+  return `arriving ${normalized}`;
+}
+
+function validateOrderForm() {
+  const nameInput = orderForm.elements.namedItem('name');
+  const phoneInput = orderForm.elements.namedItem('phone');
+  const addressInput = orderForm.elements.namedItem('address');
+
+  if (nameInput) {
+    nameInput.setCustomValidity(nameInput.value.trim() ? '' : 'Please enter your name.');
+  }
+  if (phoneInput) {
+    const rawPhone = phoneInput.value.trim();
+    const digits = rawPhone.replace(/\D/g, '');
+    const validChars = /^[+\d\s().-]+$/.test(rawPhone);
+    phoneInput.setCustomValidity(
+      validChars && digits.length >= 7 && digits.length <= 15
+        ? ''
+        : 'Please enter a valid phone number (7–15 digits).'
+    );
+  }
+  if (addressInput) {
+    addressInput.setCustomValidity(addressInput.value.trim() ? '' : 'Please enter a delivery address.');
+  }
+
+  return orderForm.reportValidity();
+}
+
 function renderRecentOrder() {
   try {
     const order = JSON.parse(localStorage.getItem('velora-last-order'));
-    if (!order) return;
+    if (!order || typeof order !== 'object') {
+      recentOrderSection.hidden = true;
+      return;
+    }
     recentOrderSection.hidden = false;
     document.querySelector('#recent-order-id').textContent = order.id;
     document.querySelector('#recent-order-total').textContent = money.format(order.total);
@@ -141,10 +195,16 @@ function showToast(message) {
   toastTimer = setTimeout(() => toast.classList.remove('show'), 2600);
 }
 
+function setMenuOpen(open) {
+  if (!menuToggle || !mainNav) return;
+  menuToggle.setAttribute('aria-expanded', String(open));
+  menuToggle.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation');
+  mainNav.classList.toggle('open', open);
+  document.body.classList.toggle('menu-open', open);
+}
+
 function closeMenu() {
-  menuToggle.setAttribute('aria-expanded', 'false');
-  mainNav.classList.remove('open');
-  document.body.classList.remove('menu-open');
+  setMenuOpen(false);
 }
 
 function quantityButton(label, action, itemName) {
@@ -179,8 +239,6 @@ function renderOrder() {
   document.querySelector('.add-more-link').classList.toggle('is-visible', items.length > 0);
   cartCount.textContent = itemCount;
   cartCount.closest('.mini-cart').setAttribute('aria-label', `View order, currently ${itemCount} item${itemCount === 1 ? '' : 's'}`);
-  if (dockCount) dockCount.textContent = `${itemCount} item${itemCount === 1 ? '' : 's'} added`;
-  if (dockTotal) dockTotal.textContent = money.format(subtotal);
   document.querySelector('#order-subtotal').textContent = money.format(subtotal);
   document.querySelector('#order-delivery').textContent = delivery === 0 && subtotal > 0 ? 'Complimentary' : money.format(delivery);
   document.querySelector('#order-service').textContent = money.format(service);
@@ -191,13 +249,19 @@ function renderOrder() {
   saveCart();
 }
 
-menuToggle.addEventListener('click', () => {
-  const isOpen = menuToggle.getAttribute('aria-expanded') === 'true';
-  menuToggle.setAttribute('aria-expanded', String(!isOpen));
-  mainNav.classList.toggle('open', !isOpen);
-  document.body.classList.toggle('menu-open', !isOpen);
-});
-mainNav.querySelectorAll('a').forEach(link => link.addEventListener('click', closeMenu));
+if (menuToggle && mainNav) {
+  menuToggle.addEventListener('click', () => {
+    const isOpen = menuToggle.getAttribute('aria-expanded') === 'true';
+    setMenuOpen(!isOpen);
+  });
+  mainNav.querySelectorAll('a').forEach(link => link.addEventListener('click', closeMenu));
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && menuToggle.getAttribute('aria-expanded') === 'true') {
+      closeMenu();
+      menuToggle.focus();
+    }
+  });
+}
 
 orderItems.addEventListener('click', event => {
   const button = event.target.closest('button[data-action]');
@@ -226,16 +290,20 @@ removeCouponButton.addEventListener('click', () => {
   activeCoupon = ''; localStorage.removeItem('velora-coupon'); renderOrder(); showToast('Coupon removed');
 });
 
+orderForm.addEventListener('input', event => {
+  if (typeof event.target.setCustomValidity === 'function') event.target.setCustomValidity('');
+});
+
 orderForm.addEventListener('submit', event => {
   event.preventDefault();
-  if (!Object.keys(cart).length || !orderForm.reportValidity()) return;
-  const formData = new FormData(orderForm);
-  const customerName = formData.get('name').trim();
   const totals = calculateTotals();
+  if (!totals.items.length || !validateOrderForm()) return;
+  const formData = new FormData(orderForm);
+  const customerName = String(formData.get('name') || '').trim();
   const order = {
     id: createOrderReference(), customerName, payment: formData.get('payment'),
     time: formData.get('time'), itemCount: totals.itemCount, total: totals.total,
-    coupon: activeCoupon || null, savings: totals.couponDiscount + totals.paymentDiscount,
+    coupon: totals.couponDiscount > 0 ? activeCoupon : null, savings: totals.couponDiscount + totals.paymentDiscount,
     createdAt: new Date().toISOString()
   };
   localStorage.setItem('velora-last-order', JSON.stringify(order));
@@ -243,7 +311,7 @@ orderForm.addEventListener('submit', event => {
   upiInput.required = true; upiField.hidden = false;
   document.querySelector('#confirmation-id').textContent = order.id;
   const savingCopy = order.savings ? ` You saved ${money.format(order.savings)} with today's offers.` : '';
-  document.querySelector('#confirmation-copy').textContent = `${customerName}, your ${money.format(order.total)} order for ${order.time.toLowerCase()} is confirmed via ${order.payment}.${savingCopy}`;
+  document.querySelector('#confirmation-copy').textContent = `${customerName}, your ${money.format(order.total)} order ${formatDeliveryPhrase(order.time)} is confirmed via ${order.payment}.${savingCopy}`;
   renderRecentOrder();
   if (typeof confirmationDialog.showModal === 'function') confirmationDialog.showModal();
   else showToast(`Order ${order.id} confirmed for ${customerName}.`);
@@ -263,12 +331,37 @@ confirmationDialog.addEventListener('click', event => {
   if (event.target === confirmationDialog) confirmationDialog.close();
 });
 
-const revealObserver = new IntersectionObserver(entries => entries.forEach(entry => {
-  if (!entry.isIntersecting) return;
-  entry.target.classList.add('revealed'); revealObserver.unobserve(entry.target);
-}), { threshold: 0.08 });
-document.querySelectorAll('[data-reveal]').forEach(element => revealObserver.observe(element));
-document.querySelector('#year').textContent = new Date().getFullYear();
+window.addEventListener('pageshow', () => {
+  cart = loadCart();
+  activeCoupon = loadCoupon();
+  renderOrder();
+  renderRecentOrder();
+});
+
+window.addEventListener('storage', event => {
+  if (event.key === 'velora-order' || event.key === 'velora-coupon') {
+    cart = loadCart();
+    activeCoupon = loadCoupon();
+    renderOrder();
+  }
+  if (event.key === 'velora-last-order') {
+    renderRecentOrder();
+  }
+});
+
+const revealElements = document.querySelectorAll('[data-reveal]');
+if ('IntersectionObserver' in window) {
+  const revealObserver = new IntersectionObserver(entries => entries.forEach(entry => {
+    if (!entry.isIntersecting) return;
+    entry.target.classList.add('revealed'); revealObserver.unobserve(entry.target);
+  }), { threshold: 0.08 });
+  revealElements.forEach(element => revealObserver.observe(element));
+} else {
+  revealElements.forEach(element => element.classList.add('revealed'));
+}
+
+const yearEl = document.querySelector('#year');
+if (yearEl) yearEl.textContent = new Date().getFullYear();
 renderOrder();
 renderRecentOrder();
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
