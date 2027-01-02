@@ -19,9 +19,33 @@ const paymentOfferNote = document.querySelector('#payment-offer-note');
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 let toastTimer;
 
+function readStorage(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
+function removeStorage(key) {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
 function loadCart() {
   try {
-    const saved = JSON.parse(localStorage.getItem('velora-order'));
+    const saved = JSON.parse(readStorage('velora-order'));
     if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {};
     const sanitized = {};
     Object.values(saved).forEach(item => {
@@ -51,7 +75,7 @@ const couponRules = {
 };
 
 function loadCoupon() {
-  const saved = localStorage.getItem('velora-coupon') || '';
+  const saved = readStorage('velora-coupon') || '';
   return couponRules[saved] ? saved : '';
 }
 
@@ -59,10 +83,16 @@ let cart = loadCart();
 let activeCoupon = loadCoupon();
 
 function saveCart() {
-  try {
-    localStorage.setItem('velora-order', JSON.stringify(cart));
-  } catch {
-    // Ignore storage quota or private-mode errors
+  writeStorage('velora-order', JSON.stringify(cart));
+}
+
+function syncPaymentFields() {
+  const usesUpi = currentPaymentMethod() === 'UPI';
+  upiField.hidden = !usesUpi;
+  upiInput.required = usesUpi;
+  if (!usesUpi) {
+    upiInput.value = '';
+    upiInput.setCustomValidity('');
   }
 }
 
@@ -115,7 +145,7 @@ function applyCoupon(code) {
     return;
   }
   activeCoupon = normalizedCode;
-  localStorage.setItem('velora-coupon', activeCoupon);
+  writeStorage('velora-coupon', activeCoupon);
   renderOrder();
   showToast(`${activeCoupon} applied to your order`);
 }
@@ -173,16 +203,19 @@ function validateOrderForm() {
 
 function renderRecentOrder() {
   try {
-    const order = JSON.parse(localStorage.getItem('velora-last-order'));
-    if (!order || typeof order !== 'object') {
+    const order = JSON.parse(readStorage('velora-last-order'));
+    const total = Number(order?.total);
+    const itemCount = Number(order?.itemCount);
+    if (!order || typeof order !== 'object' || Array.isArray(order) || typeof order.id !== 'string' || !Number.isFinite(total) || !Number.isFinite(itemCount)) {
       recentOrderSection.hidden = true;
       return;
     }
     recentOrderSection.hidden = false;
     document.querySelector('#recent-order-id').textContent = order.id;
-    document.querySelector('#recent-order-total').textContent = money.format(order.total);
-    const saving = order.savings ? ` · saved ${money.format(order.savings)}` : '';
-    document.querySelector('#recent-order-detail').textContent = `${order.itemCount} item${order.itemCount === 1 ? '' : 's'} · ${order.payment} · ${order.time}${saving}`;
+    document.querySelector('#recent-order-total').textContent = money.format(total);
+    const savings = Number(order.savings);
+    const saving = Number.isFinite(savings) && savings > 0 ? ` · saved ${money.format(savings)}` : '';
+    document.querySelector('#recent-order-detail').textContent = `${itemCount} item${itemCount === 1 ? '' : 's'} · ${order.payment || 'Payment'} · ${order.time || 'Delivery'}${saving}`;
   } catch {
     recentOrderSection.hidden = true;
   }
@@ -261,6 +294,9 @@ if (menuToggle && mainNav) {
       menuToggle.focus();
     }
   });
+  window.matchMedia('(min-width: 701px)').addEventListener('change', event => {
+    if (event.matches) closeMenu();
+  });
 }
 
 orderItems.addEventListener('click', event => {
@@ -276,7 +312,7 @@ orderItems.addEventListener('click', event => {
 
 document.querySelector('#clear-order').addEventListener('click', () => {
   if (!Object.keys(cart).length) return;
-  cart = {}; activeCoupon = ''; localStorage.removeItem('velora-coupon'); renderOrder(); showToast('Your order has been cleared');
+  cart = {}; activeCoupon = ''; removeStorage('velora-coupon'); renderOrder(); showToast('Your order has been cleared');
 });
 
 document.querySelector('#apply-coupon').addEventListener('click', () => applyCoupon(couponInput.value));
@@ -287,7 +323,7 @@ couponInput.addEventListener('keydown', event => {
 });
 document.querySelectorAll('[data-coupon]').forEach(button => button.addEventListener('click', () => applyCoupon(button.dataset.coupon)));
 removeCouponButton.addEventListener('click', () => {
-  activeCoupon = ''; localStorage.removeItem('velora-coupon'); renderOrder(); showToast('Coupon removed');
+  activeCoupon = ''; removeStorage('velora-coupon'); renderOrder(); showToast('Coupon removed');
 });
 
 orderForm.addEventListener('input', event => {
@@ -306,9 +342,8 @@ orderForm.addEventListener('submit', event => {
     coupon: totals.couponDiscount > 0 ? activeCoupon : null, savings: totals.couponDiscount + totals.paymentDiscount,
     createdAt: new Date().toISOString()
   };
-  localStorage.setItem('velora-last-order', JSON.stringify(order));
-  cart = {}; activeCoupon = ''; localStorage.removeItem('velora-coupon'); orderForm.reset(); renderOrder();
-  upiInput.required = true; upiField.hidden = false;
+  writeStorage('velora-last-order', JSON.stringify(order));
+  cart = {}; activeCoupon = ''; removeStorage('velora-coupon'); orderForm.reset(); syncPaymentFields(); renderOrder();
   document.querySelector('#confirmation-id').textContent = order.id;
   const savingCopy = order.savings ? ` You saved ${money.format(order.savings)} with today's offers.` : '';
   document.querySelector('#confirmation-copy').textContent = `${customerName}, your ${money.format(order.total)} order ${formatDeliveryPhrase(order.time)} is confirmed via ${order.payment}.${savingCopy}`;
@@ -319,10 +354,7 @@ orderForm.addEventListener('submit', event => {
 
 orderForm.addEventListener('change', event => {
   if (event.target.name !== 'payment') return;
-  const usesUpi = event.target.value === 'UPI';
-  upiField.hidden = !usesUpi;
-  upiInput.required = usesUpi;
-  if (!usesUpi) upiInput.value = '';
+  syncPaymentFields();
   renderOrder();
 });
 
@@ -334,6 +366,7 @@ confirmationDialog.addEventListener('click', event => {
 window.addEventListener('pageshow', () => {
   cart = loadCart();
   activeCoupon = loadCoupon();
+  syncPaymentFields();
   renderOrder();
   renderRecentOrder();
 });
@@ -362,6 +395,7 @@ if ('IntersectionObserver' in window) {
 
 const yearEl = document.querySelector('#year');
 if (yearEl) yearEl.textContent = new Date().getFullYear();
+syncPaymentFields();
 renderOrder();
 renderRecentOrder();
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));

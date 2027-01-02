@@ -53,11 +53,22 @@ python3 -m http.server 8000
 
 Open `http://localhost:8000`.
 
+## Verify locally
+
+Run the built-in Node.js verification suite (requires Node.js 18+):
+
+```bash
+node --test
+```
+
 ## Project structure
 
 ```text
 .
+├── .github/workflows/ci.yml
 ├── assets/
+├── tests/site.test.mjs
+├── .gitignore
 ├── index.html
 ├── menu.html
 ├── orders.html
