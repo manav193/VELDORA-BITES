@@ -61,4 +61,4 @@ const VELORA_INR_PRICES = {
   'Peach Elderflower Soda': 179, 'Smoked Pineapple Sour': 209
 };
 
-window.VELORA_MENU.forEach(dish => { dish.price = VELORA_INR_PRICES[dish.name]; });
+window.VELORA_MENU.forEach(dish => { dish.price = VELORA_INR_PRICES[dish.name] ?? dish.price; });

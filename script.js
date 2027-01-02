@@ -161,6 +161,9 @@ if (menuToggle && mainNav) {
       menuToggle.focus();
     }
   });
+  window.matchMedia('(min-width: 701px)').addEventListener('change', event => {
+    if (event.matches) closeMenu();
+  });
 }
 
 renderMenu();
